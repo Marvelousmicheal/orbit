@@ -1,0 +1,86 @@
+import {
+  Account,
+  BASE_FEE,
+  Contract,
+  TransactionBuilder,
+  nativeToScVal,
+  rpc,
+  scValToNative,
+  type contract,
+} from "@stellar/stellar-sdk";
+import { Client, type Circle } from "../contracts/circle";
+import { config } from "./config";
+import { wallet } from "./wallet";
+
+export type { Circle, Stats, MemberInfo } from "../contracts/circle";
+
+const server = new rpc.Server(config.rpcUrl);
+
+/**
+ * A contract client. For a regular wallet, transactions are sourced from the
+ * wallet's account; for a passkey account (a contract address) there is no
+ * source account here, because the relayer supplies one and pays the fee.
+ */
+export function circleClient(sourceAccount?: string): Client {
+  return new Client({
+    contractId: config.contractId,
+    networkPassphrase: config.networkPassphrase,
+    rpcUrl: config.rpcUrl,
+    publicKey: sourceAccount,
+    signTransaction: wallet.signTransaction,
+  });
+}
+
+export async function fetchCircle(id: number): Promise<Circle> {
+  const tx = await circleClient().get_circle({ circle_id: id });
+  return tx.result;
+}
+
+/** Newest first. Reads at most `limit` circles. */
+export async function fetchRecentCircles(limit = 24): Promise<Circle[]> {
+  const client = circleClient();
+  const count = (await client.circle_count()).result;
+  const ids = Array.from({ length: Math.min(count, limit) }, (_, i) => count - 1 - i);
+  const results = await Promise.allSettled(ids.map((id) => fetchCircle(id)));
+  return results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+}
+
+export async function fetchUnpaid(id: number): Promise<string[]> {
+  return (await circleClient().unpaid({ circle_id: id })).result;
+}
+
+/**
+ * Build a contract call, have the signed-in person approve it, submit it, and
+ * return the contract's return value once it lands on-chain.
+ *
+ *   const id = await send((c) => c.create_circle({ ... }));
+ */
+export async function send<T>(build: (client: Client) => Promise<contract.AssembledTransaction<T>>): Promise<T> {
+  const session = wallet.session();
+  if (!session) throw new Error("Sign in first.");
+
+  const client = circleClient(session.kind === "wallet" ? session.address : undefined);
+  const tx = await build(client);
+  const hash = await wallet.submit(tx as contract.AssembledTransaction<unknown>);
+
+  const landed = await server.pollTransaction(hash, { attempts: 30 });
+  if (landed.status !== rpc.Api.GetTransactionStatus.SUCCESS) {
+    throw new Error(`Transaction ${hash.slice(0, 8)}… did not succeed (${landed.status}).`);
+  }
+  const method = tx.options.method;
+  return landed.returnValue ? (client.spec.funcResToNative(method, landed.returnValue) as T) : (undefined as T);
+}
+
+/** Read-only token balance (any SEP-41 token, including XLM and USDC). */
+export async function fetchBalance(tokenId: string, address: string): Promise<bigint> {
+  const tx = new TransactionBuilder(new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"), {
+    fee: BASE_FEE,
+    networkPassphrase: config.networkPassphrase,
+  })
+    .addOperation(new Contract(tokenId).call("balance", nativeToScVal(address, { type: "address" })))
+    .setTimeout(30)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim) || !sim.result) return 0n;
+  return BigInt(scValToNative(sim.result.retval));
+}
