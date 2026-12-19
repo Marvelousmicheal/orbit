@@ -53,3 +53,10 @@ export function formatCountdown(deadline: number, now: number): string {
 export function tokenSymbol(tokenId: string): string {
   return tokens.find((t) => t.id === tokenId)?.symbol ?? shortAddress(tokenId);
 }
+
+/** A balance to the cent (rounded down, never overstated), or a dash while it's loading. */
+export function showBalance(value: bigint | undefined): string {
+  if (value === undefined) return "—";
+  const cent = UNIT / 100n;
+  return formatAmount((value / cent) * cent);
+}

@@ -26,7 +26,12 @@ mod test;
 // ---------------------------------------------------------------------------
 
 pub const MIN_MEMBERS: u32 = 2;
-pub const MAX_MEMBERS: u32 = 50;
+/// The last transaction of a circle refunds every deposit and updates every
+/// member's record, so its cost grows with the circle. Measured in
+/// `test::max_size_circle_fits_network_limits`: 20 members uses about a fifth
+/// of testnet's memory limit, while 40 members goes over it and could never
+/// finish.
+pub const MAX_MEMBERS: u32 = 20;
 /// Shortest allowed round, in seconds (useful for demos; real circles use days or weeks).
 pub const MIN_PERIOD: u64 = 60;
 pub const MAX_NAME_LEN: u32 = 64;
@@ -251,9 +256,7 @@ impl CircleContract {
 
         let id: u32 = env.storage().instance().get(&DataKey::Count).unwrap_or(0);
         env.storage().instance().set(&DataKey::Count, &(id + 1));
-        env.storage()
-            .instance()
-            .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
+        bump_instance(&env);
 
         let mut circle = Circle {
             id,
@@ -287,6 +290,7 @@ impl CircleContract {
     /// automatically when the last seat is filled.
     pub fn join(env: Env, circle_id: u32, member: Address) {
         member.require_auth();
+        bump_instance(&env);
         let mut circle = load_circle(&env, circle_id);
 
         if circle.status != Status::Forming {
@@ -306,6 +310,7 @@ impl CircleContract {
     /// Leave a circle that has not started yet. Collateral is refunded.
     pub fn leave(env: Env, circle_id: u32, member: Address) {
         member.require_auth();
+        bump_instance(&env);
         let mut circle = load_circle(&env, circle_id);
 
         if circle.status != Status::Forming {
@@ -332,6 +337,7 @@ impl CircleContract {
     /// Cancel a circle that has not started yet. Everyone's collateral is refunded.
     pub fn cancel(env: Env, circle_id: u32, creator: Address) {
         creator.require_auth();
+        bump_instance(&env);
         let mut circle = load_circle(&env, circle_id);
 
         if circle.creator != creator {
@@ -354,6 +360,7 @@ impl CircleContract {
     /// needs, the pot is paid out straight away.
     pub fn contribute(env: Env, circle_id: u32, member: Address) {
         member.require_auth();
+        bump_instance(&env);
         let mut circle = load_circle(&env, circle_id);
 
         if circle.status != Status::Active {
@@ -374,6 +381,13 @@ impl CircleContract {
         );
 
         set_persistent(&env, &paid_key, &true);
+        // Their deposit record is otherwise only written when they join; keep
+        // it from expiring during a long circle.
+        env.storage().persistent().extend_ttl(
+            &DataKey::Member(circle_id, member.clone()),
+            TTL_THRESHOLD,
+            TTL_EXTEND_TO,
+        );
         circle.paid_count += 1;
         circle.pot += circle.contribution;
 
@@ -403,6 +417,7 @@ impl CircleContract {
     /// After a round's deadline, cover every missing payment from the late
     /// members' collateral and pay out the round. Anyone can call this.
     pub fn settle(env: Env, circle_id: u32) {
+        bump_instance(&env);
         let mut circle = load_circle(&env, circle_id);
 
         if circle.status != Status::Active {
@@ -506,6 +521,14 @@ fn load_circle(env: &Env, id: u32) -> Circle {
         Some(c) => c,
         None => panic_with_error!(env, Error::CircleNotFound),
     }
+}
+
+/// Keep the contract's own storage (and so the contract itself) alive while
+/// it's being used, not only when circles are created.
+fn bump_instance(env: &Env) {
+    env.storage()
+        .instance()
+        .extend_ttl(TTL_THRESHOLD, TTL_EXTEND_TO);
 }
 
 fn save_circle(env: &Env, circle: &Circle) {

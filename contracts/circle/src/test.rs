@@ -392,3 +392,110 @@ fn circles_are_independent() {
     assert!(!s.client.has_paid(&b, &0, &s.users[0]));
     assert_eq!(s.client.unpaid(&b).len(), 2);
 }
+
+// ---- Network limits --------------------------------------------------------
+//
+// The last transaction of a circle refunds every deposit and updates every
+// member's record, so its size grows with the circle. If it ever exceeded
+// testnet's per-transaction limits, the circle could never finish and the
+// deposits would be stuck. These numbers are testnet's limits (stellar network
+// settings, December 2026).
+const NET_MAX_WRITE_ENTRIES: u32 = 200;
+const NET_MAX_FOOTPRINT_ENTRIES: u32 = 400;
+const NET_MAX_EVENTS_BYTES: u32 = 16_384;
+const NET_MAX_WRITE_BYTES: u32 = 132_096;
+const NET_MAX_INSTRUCTIONS: i64 = 400_000_000;
+
+fn last_tx_resources(n: u32, everyone_misses_last_round: bool) -> soroban_sdk::testutils::cost_estimate::InvocationResources {
+    let s = setup(n as usize);
+    let minter = StellarAssetClient::new(&s.env, &s.token_id);
+    for u in &s.users {
+        minter.mint(u, &(CONTRIBUTION * n as i128));
+    }
+    let id = full_circle(&s, n);
+    for _ in 0..n - 1 {
+        // The test harness keeps a record of every call; clear its budget so
+        // only the transaction we measure counts.
+        s.env.cost_estimate().budget().reset_unlimited();
+        for u in s.users.iter().take(n as usize) {
+            s.client.contribute(&id, u);
+        }
+    }
+    // Unlimited here; the table is compared with the network's own limits.
+    s.env.cost_estimate().budget().reset_unlimited();
+    let resources = if everyone_misses_last_round {
+        let deadline = s.client.get_circle(&id).deadline;
+        s.env.ledger().set_timestamp(deadline + 1);
+        s.client.settle(&id);
+        s.env.cost_estimate().resources()
+    } else {
+        for u in s.users.iter().take(n as usize - 1) {
+            s.client.contribute(&id, u);
+        }
+        s.client.contribute(&id, &s.users[n as usize - 1]);
+        s.env.cost_estimate().resources()
+    };
+    assert_eq!(s.client.get_circle(&id).status, Status::Completed);
+    resources
+}
+
+#[test]
+#[ignore = "slow; run with --ignored --nocapture to print the table"]
+fn report_final_transaction_size() {
+    std::println!(
+        "network limits: writes {NET_MAX_WRITE_ENTRIES}, footprint {NET_MAX_FOOTPRINT_ENTRIES}, events {NET_MAX_EVENTS_BYTES} B, write {NET_MAX_WRITE_BYTES} B, instructions {NET_MAX_INSTRUCTIONS}"
+    );
+    std::println!("members | path    | writes | footprint | events B | write B | instructions | memory B");
+    for n in [5u32, 10, 15, 20, 30] {
+        for settle in [false, true] {
+            let r = last_tx_resources(n, settle);
+            std::println!(
+                "{n:>7} | {:<7} | {:>6} | {:>9} | {:>8} | {:>7} | {:>12} | {:>9}",
+                if settle { "settle" } else { "payment" },
+                r.write_entries,
+                r.memory_read_entries + r.disk_read_entries,
+                r.contract_events_size_bytes,
+                r.write_bytes,
+                r.instructions,
+                r.mem_bytes
+            );
+        }
+    }
+}
+
+/// Guards against a circle that can never finish: the biggest allowed circle's
+/// final transaction (both the last payment and a settle where nobody paid)
+/// must stay well inside testnet's per-transaction limits.
+#[test]
+fn max_size_circle_fits_network_limits() {
+    const NET_MAX_MEMORY_BYTES: i64 = 41_943_040;
+    for settle in [false, true] {
+        let r = last_tx_resources(MAX_MEMBERS, settle);
+        // Leave headroom: real accounts and passkey signatures add cost.
+        assert!(r.write_entries <= NET_MAX_WRITE_ENTRIES / 2, "writes {}", r.write_entries);
+        assert!(
+            r.memory_read_entries + r.disk_read_entries <= NET_MAX_FOOTPRINT_ENTRIES / 2,
+            "footprint {}",
+            r.memory_read_entries + r.disk_read_entries
+        );
+        assert!(r.contract_events_size_bytes <= NET_MAX_EVENTS_BYTES / 2, "events {}", r.contract_events_size_bytes);
+        assert!(r.write_bytes <= NET_MAX_WRITE_BYTES / 2, "write bytes {}", r.write_bytes);
+        assert!(r.instructions <= NET_MAX_INSTRUCTIONS / 4, "instructions {}", r.instructions);
+        assert!(r.mem_bytes <= NET_MAX_MEMORY_BYTES / 2, "memory {}", r.mem_bytes);
+    }
+}
+
+#[test]
+fn circles_larger_than_max_are_rejected() {
+    let s = setup(1);
+    let r = s.client.try_create_circle(
+        &s.users[0],
+        &String::from_str(&s.env, "Too big"),
+        &s.token_id,
+        &CONTRIBUTION,
+        &COLLATERAL,
+        &PERIOD,
+        &(MAX_MEMBERS + 1),
+    );
+    assert_eq!(r, Err(Ok(err(Error::InvalidMemberCount))));
+}

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { fetchCircle, fetchUnpaid, send, type Circle } from "../lib/circle";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { fetchCircle, fetchStats, fetchUnpaid, send, type Circle, type Stats } from "../lib/circle";
 import { config } from "../lib/config";
 import { formatAmount, formatCountdown, formatPeriod, shortAddress, tokenSymbol } from "../lib/format";
 import { friendlyError } from "../lib/errors";
@@ -7,6 +7,7 @@ import { useNow } from "../lib/hooks";
 import { OrbitRing } from "../components/OrbitRing";
 import { Avatar } from "../components/Avatar";
 import { statusLabel } from "../components/CircleCard";
+import { paymentsOf, recordDetail, recordSummary } from "../components/TrackRecord";
 
 type Props = { id: number; address?: string; onSignIn: () => void };
 
@@ -17,14 +18,39 @@ export function CircleView({ id, address, onSignIn }: Props) {
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [copied, setCopied] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [records, setRecords] = useState<Record<string, Stats>>({});
   const now = useNow(1000);
+
+  // Moving to another circle: drop the old one at once, so its details and
+  // buttons are never shown under the new circle's address.
+  const [shownId, setShownId] = useState(id);
+  if (shownId !== id) {
+    setShownId(id);
+    setCircle(undefined);
+    setUnpaid([]);
+    setRecords({});
+    setLoadError(undefined);
+    setError(undefined);
+    setConfirmingCancel(false);
+  }
+  const latestId = useRef(id);
+  useEffect(() => {
+    latestId.current = id;
+  }, [id]);
 
   const load = useCallback(async () => {
     try {
       const [c, u] = await Promise.all([fetchCircle(id), fetchUnpaid(id)]);
+      // A slow answer for a circle we've since navigated away from.
+      if (c.id !== latestId.current) return;
       setCircle(c);
       setUnpaid(u);
       setLoadError(undefined);
+      // Track records are a nice-to-have: a failed read shouldn't break the page.
+      Promise.all(c.members.map(async (m) => [m, await fetchStats(m)] as const))
+        .then((pairs) => setRecords(Object.fromEntries(pairs)))
+        .catch(() => {});
     } catch (e) {
       setLoadError(friendlyError(e));
     }
@@ -36,7 +62,15 @@ export function CircleView({ id, address, onSignIn }: Props) {
     return () => clearInterval(poll);
   }, [load]);
 
-  if (loadError && !circle) return <p className="error">{loadError}</p>;
+  if (loadError && !circle)
+    return (
+      <div className="circle-page">
+        <a href="#/app" className="back">
+          ← Circles
+        </a>
+        <p className="error">{loadError}</p>
+      </div>
+    );
   if (!circle) return <div className="chero skeleton" style={{ minHeight: 380 }} aria-label="Loading circle" />;
 
   const status = circle.status.tag;
@@ -69,7 +103,10 @@ export function CircleView({ id, address, onSignIn }: Props) {
 
   const join = () => act("join", () => send((c) => c.join({ circle_id: id, member: address! })));
   const leave = () => act("leave", () => send((c) => c.leave({ circle_id: id, member: address! })));
-  const cancel = () => act("cancel", () => send((c) => c.cancel({ circle_id: id, creator: address! })));
+  const cancel = () => {
+    setConfirmingCancel(false);
+    return act("cancel", () => send((c) => c.cancel({ circle_id: id, creator: address! })));
+  };
   const pay = () => act("pay", () => send((c) => c.contribute({ circle_id: id, member: address! })));
   const settle = () => act("settle", () => send((c) => c.settle({ circle_id: id })));
 
@@ -154,7 +191,9 @@ export function CircleView({ id, address, onSignIn }: Props) {
                   <p className="muted">
                     {unpaid.length === 0
                       ? "Everyone has paid."
-                      : `${circle.paid_count} of ${circle.members.length} paid. Pays out the moment the last person pays.`}
+                      : overdue
+                        ? `${circle.paid_count} of ${circle.members.length} paid and the deadline has passed. Anyone can now cover the missed ${unpaid.length === 1 ? "payment" : "payments"} from ${unpaid.length === 1 ? "that person's" : "their"} deposit and pay out. Paying now still counts, but as late.`
+                        : `${circle.paid_count} of ${circle.members.length} paid. Pays out the moment the last person pays.`}
                   </p>
                 </div>
               </div>
@@ -167,7 +206,10 @@ export function CircleView({ id, address, onSignIn }: Props) {
             <>
               <p className="nowcard-label">Completed</p>
               <h2>Everyone got their turn</h2>
-              <p className="muted">All {circle.members.length} pots were paid out and safety deposits were returned.</p>
+              <p className="muted">
+                All {circle.members.length} pots were paid out. Safety deposits were returned, minus anything used to
+                cover a missed payment.
+              </p>
             </>
           )}
           {status === "Cancelled" && (
@@ -211,12 +253,26 @@ export function CircleView({ id, address, onSignIn }: Props) {
                 {busy === "leave" ? "Confirming…" : "Leave & get deposit back"}
               </button>
             )}
-            {status === "Forming" && isCreator && (
-              <button className="btn btn-quiet btn-danger" onClick={cancel} disabled={!!busy}>
-                {busy === "cancel" ? "Confirming…" : "Cancel circle"}
+            {status === "Forming" && isCreator && !confirmingCancel && (
+              <button className="btn btn-quiet btn-danger" onClick={() => setConfirmingCancel(true)} disabled={!!busy}>
+                {busy === "cancel" ? "Cancelling…" : "Cancel circle"}
               </button>
             )}
           </div>
+
+          {status === "Forming" && isCreator && confirmingCancel && (
+            <div className="confirm-row" role="group" aria-label="Confirm cancelling the circle">
+              <p>Cancel this circle for everyone? Each person gets their deposit back. This can't be undone.</p>
+              <div className="confirm-actions">
+                <button className="btn btn-warn" onClick={cancel} disabled={!!busy} autoFocus>
+                  Yes, cancel it
+                </button>
+                <button className="btn btn-quiet" onClick={() => setConfirmingCancel(false)} disabled={!!busy}>
+                  Keep it
+                </button>
+              </div>
+            </div>
+          )}
 
           {myTurn >= 0 && status !== "Cancelled" && status !== "Completed" && (
             <p className="nowcard-turn">
@@ -230,6 +286,9 @@ export function CircleView({ id, address, onSignIn }: Props) {
           <h2>
             Members <span className="muted">{circle.members.length}/{circle.max_members}</span>
           </h2>
+          <p className="muted small members-note">
+            Each person's track record covers every Orbit circle they've been in.
+          </p>
           <ol className="members">
             {circle.members.map((m, i) => {
               const received = status === "Completed" || (status === "Active" && i < circle.round);
@@ -246,7 +305,16 @@ export function CircleView({ id, address, onSignIn }: Props) {
                     >
                       {who(m)}
                     </a>
-                    {m === circle.creator && <span className="muted small">Started it</span>}
+                    <span className="member-record" title={records[m] ? recordDetail(records[m]) : undefined}>
+                      {m === circle.creator && "Started it · "}
+                      {records[m] ? (
+                        <span className={records[m].missed > 0 ? "record-has-miss" : paymentsOf(records[m]) > 0 ? "record-good" : ""}>
+                          {recordSummary(records[m])}
+                        </span>
+                      ) : (
+                        "…"
+                      )}
+                    </span>
                   </div>
                   <div className="member-tags">
                     {isTurn && <span className="tag tag-turn">Their turn</span>}
@@ -261,7 +329,7 @@ export function CircleView({ id, address, onSignIn }: Props) {
                 </li>
               );
             })}
-            {Array.from({ length: openSeats }, (_, i) => (
+            {Array.from({ length: status === "Forming" ? openSeats : 0 }, (_, i) => (
               <li key={`open-${i}`} className="member-open">
                 <span className="member-n">{circle.members.length + i + 1}</span>
                 <span className="avatar avatar-empty" style={{ width: 34, height: 34 }} />

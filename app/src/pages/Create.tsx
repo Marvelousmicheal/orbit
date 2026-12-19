@@ -47,6 +47,10 @@ export function Create({ session, onSignIn }: Props) {
     preview = null;
   }
   const periodInfo = PERIODS.find((p) => p.seconds === period)!;
+  // The contract limits names to 64 bytes, not 64 letters.
+  const nameBytes = new TextEncoder().encode(name.trim()).length;
+  const nameTooLong = nameBytes > 64;
+  const noDeposit = preview?.collateral === 0n;
 
   // A stand-in circle so the preview ring shows the real number of seats.
   const me = address ?? "GPREVIEW";
@@ -62,6 +66,7 @@ export function Create({ session, onSignIn }: Props) {
     e.preventDefault();
     if (!address) return onSignIn();
     setError(undefined);
+    if (nameTooLong) return setError("That name is too long. Try a shorter one.");
     let contribution: bigint, collateral: bigint;
     try {
       contribution = parseAmount(amount);
@@ -110,7 +115,9 @@ export function Create({ session, onSignIn }: Props) {
               placeholder="Family savings, Office circle…"
               maxLength={64}
               required
+              aria-invalid={nameTooLong || undefined}
             />
+            {nameTooLong && <small className="warn">That name is too long. Try a shorter one.</small>}
           </label>
 
           {tokens.length > 1 && (
@@ -194,6 +201,11 @@ export function Create({ session, onSignIn }: Props) {
               />
               <em>{symbol}</em>
             </div>
+            {noDeposit && (
+              <small className="warn">
+                With no deposit, a missed payment can't be covered and that round's pot will be smaller.
+              </small>
+            )}
             <small className="muted">
               Everyone puts this down when they join. If someone misses a payment, it covers them. It's returned
               when the circle ends.

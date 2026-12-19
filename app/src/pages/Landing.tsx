@@ -55,6 +55,8 @@ export function Landing({ session, onSignIn }: Props) {
     fetchRecentCircles(50).then(setCircles).catch(() => setCircles(undefined));
   }, []);
 
+  // The newest finished circle (fetchRecentCircles returns newest first).
+  const finished = circles?.find((c) => c.status.tag === "Completed");
   const stats = circles && {
     circles: circles.length,
     people: new Set(circles.flatMap((c) => c.members)).size,
@@ -255,9 +257,11 @@ export function Landing({ session, onSignIn }: Props) {
                   See the contract ↗
                 </a>
               )}
-              <a href="#/c/1" className="link-light">
-                Open the finished circle →
-              </a>
+              {finished && (
+                <a href={`#/c/${finished.id}`} className="link-light">
+                  Open the finished circle →
+                </a>
+              )}
             </div>
           </div>
           <dl className="proof-stats">

@@ -1,21 +1,27 @@
 import { useEffect, useState } from "react";
-import { fetchRecentCircles, fetchUnpaid, type Circle } from "../lib/circle";
+import { fetchRecentCircles, fetchStats, fetchUnpaid, type Circle, type Stats } from "../lib/circle";
 import { config, tokens } from "../lib/config";
 import type { Session } from "../lib/wallet";
 import { wallet } from "../lib/wallet";
-import { formatAmount, formatCountdown, tokenSymbol } from "../lib/format";
+import { formatAmount, formatCountdown, showBalance, tokenSymbol } from "../lib/format";
 import { friendlyError } from "../lib/errors";
 import { useBalances, useNow } from "../lib/hooks";
 import { CircleCard } from "../components/CircleCard";
 import { Avatar } from "../components/Avatar";
+import { TrackRecordCard } from "../components/TrackRecord";
 
 type Props = { session?: Session; onSignIn: () => void };
+
+// Running circles first, then ones filling up, then finished or cancelled.
+const STATUS_ORDER: Record<string, number> = { Active: 0, Forming: 1, Completed: 2, Cancelled: 3 };
 
 export function Home({ session, onSignIn }: Props) {
   const address = session?.address;
   const [circles, setCircles] = useState<Circle[] | null>(null);
   const [owing, setOwing] = useState<Record<number, boolean>>({});
   const [error, setError] = useState<string>();
+  const [stats, setStats] = useState<Stats>();
+  const [statsFailed, setStatsFailed] = useState(false);
 
   useEffect(() => {
     fetchRecentCircles()
@@ -23,7 +29,15 @@ export function Home({ session, onSignIn }: Props) {
       .catch((e) => setError(friendlyError(e)));
   }, []);
 
-  const mine = circles?.filter((c) => address && c.members.includes(address)) ?? [];
+  useEffect(() => {
+    setStats(undefined);
+    setStatsFailed(false);
+    if (address) fetchStats(address).then(setStats).catch(() => setStatsFailed(true));
+  }, [address]);
+
+  const mine = (circles?.filter((c) => address && c.members.includes(address)) ?? []).sort(
+    (a, b) => STATUS_ORDER[a.status.tag] - STATUS_ORDER[b.status.tag] || b.id - a.id,
+  );
   const open = circles?.filter((c) => c.status.tag === "Forming" && !(address && c.members.includes(address))) ?? [];
   const others = circles?.filter((c) => c.status.tag !== "Forming" && !(address && c.members.includes(address))) ?? [];
   const myActive = mine.filter((c) => c.status.tag === "Active");
@@ -43,7 +57,10 @@ export function Home({ session, onSignIn }: Props) {
       {session ? (
         <section className="dash-top">
           <BalanceCard session={session} />
-          <UpNext circles={myActive} owing={owing} address={session.address} />
+          <div className="dash-side">
+            <UpNext circles={myActive} owing={owing} address={session.address} />
+            <TrackRecordCard stats={stats} failed={statsFailed} />
+          </div>
         </section>
       ) : (
         <section className="dash-guest">
@@ -155,11 +172,11 @@ function BalanceCard({ session }: { session: Session }) {
         </span>
       </div>
       <p className="balance-amount">
-        {formatAmount(balances[main.id] ?? 0n)} <small>{main.symbol}</small>
+        {showBalance(balances[main.id])} <small>{main.symbol}</small>
       </p>
       {rest.map((t) => (
         <p key={t.id} className="balance-sub">
-          {formatAmount(balances[t.id] ?? 0n)} {t.symbol}
+          {showBalance(balances[t.id])} {t.symbol}
         </p>
       ))}
       <div className="balance-actions">

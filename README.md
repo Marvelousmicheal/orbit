@@ -31,55 +31,54 @@ Be clear about what's finished. This is a work in progress for **Stellar Hacks: 
 
 | Part | Status |
 |---|---|
-| Soroban contract: create, join, leave, cancel, contribute, payout, settle missed payments, refunds, track record | ✅ Done, 15 unit tests |
+| Soroban contract: create, join, leave, cancel, contribute, payout, settle missed payments, refunds, track record | ✅ Done, 17 unit tests, including a check that the largest allowed circle fits the network's per-transaction limits |
 | Testnet deployment | ✅ Deployed. A full 3-person circle, including a missed payment, ran on-chain (see below) |
 | Passkey sign-in (fingerprint / face ID, no recovery phrase) with Smart Account Kit | ✅ Create account, sign in again, sign out: tested in the browser on testnet |
 | Sponsored fees: passkey users never need XLM for fees ([`app/server/relayer.mjs`](app/server/relayer.mjs)) | ✅ Every passkey transaction below was fee-sponsored |
-| Web app with a passkey account: create a circle, join, pay | ✅ Tested in the browser on testnet (circle #3) |
-| Web app: settle a missed payment, leave, cancel | ⚠️ Built; these work on-chain (CLI run below) but haven't been clicked through in the browser yet |
+| Web app with a passkey account: create, join, leave, cancel, pay, cover a missed payment, finish a circle | ✅ Every action clicked through in the browser on testnet (circles #5 and #6, see [docs/AUDIT.md](docs/AUDIT.md)) |
 | Regular Stellar wallets (Varial/Freighter, xBull, LOBSTR, Albedo, … via Stellar Wallets Kit) | ⚠️ Built, not yet tested with a real wallet extension |
 
 ### On testnet
 
-**Contract ID:** [`CB342AFJAAGMKE3VQS66657O2W4SE7OO7OXNEPNQSWSPFW3ZCMRVPM3W`](https://stellar.expert/explorer/testnet/contract/CB342AFJAAGMKE3VQS66657O2W4SE7OO7OXNEPNQSWSPFW3ZCMRVPM3W)
+**Contract ID:** [`CB67ZMUDSD3EFGXWAIDAMGPCLL6DT6X6J4XNFZZNIQUYVNWAPKKRGEQO`](https://stellar.expert/explorer/testnet/contract/CB67ZMUDSD3EFGXWAIDAMGPCLL6DT6X6J4XNFZZNIQUYVNWAPKKRGEQO)
+
+Deployed on 18 December 2026 with the fixes from our [self-audit](docs/AUDIT.md). An earlier deployment, `CB342AFJ…`, ran the same circles before those fixes.
 
 | Step | Transaction |
 |---|---|
-| Upload contract code | [`1aaee322…83af6b`](https://stellar.expert/explorer/testnet/tx/1aaee3226779cc0922e5ab9fa9f907afa8e0bab1ae3a400a5e809993ac83af6b) |
-| Deploy contract | [`9691287d…74bf5a`](https://stellar.expert/explorer/testnet/tx/9691287df4ac97623306d1649421b967b2940b62ca26fe58b6abcd09fc74bf5a) |
-| `create_circle` (circle #0) | [`64bf7c0d…44bfe58`](https://stellar.expert/explorer/testnet/tx/64bf7c0d3b86b00ab89109a5eeea023c08269f99d4f4a939763a90a8c44bfe58) |
-| `cancel` (circle #0) | [`3d9e9be0…3c949107`](https://stellar.expert/explorer/testnet/tx/3d9e9be0deaa579e8433b2f4d6e0dded49656bb0977e30a2c9dce02a3c949107) |
+| Upload contract code | [`5fc4f7a6…`](https://stellar.expert/explorer/testnet/tx/5fc4f7a61a6214b3e33f64a91acfd60be9af47ac1323aa0a8ab8010df82a9a56) |
+| Deploy contract | [`b71f97e7…`](https://stellar.expert/explorer/testnet/tx/b71f97e79247f0b4e49fd1fdeb0c8d29f64d1453a1f8ec2cb51474e9a032360c) |
 
-#### A full circle, start to finish (circle #1)
+#### A full circle, start to finish (circle #3)
 
 Three test people, 10 XLM a round, 10 XLM safety deposit, 1-minute rounds. It used test XLM so the people could be funded by Friendbot; the contract works the same with USDC. Reproduce it with `./scripts/demo-full-circle.sh`.
 
 | Step | What happened | Transaction |
 |---|---|---|
-| Create | Person 1 starts the circle and pays their deposit | [`16dc1760…`](https://stellar.expert/explorer/testnet/tx/16dc1760cfb9703751261a6df380f7fa418f4fb2639f3664f07183778e339c40) |
-| Join | Person 2 joins | [`d35bdbf8…`](https://stellar.expert/explorer/testnet/tx/d35bdbf81f3d52f3dc9e688eac92bed61850d21b8343ae706686fa0b7091178f) |
-| Join | Person 3 joins and the circle starts | [`f30428a0…`](https://stellar.expert/explorer/testnet/tx/f30428a00db13f55a54c713e1be71e5c8f2e69d35282f7512a3e946783a9aaa6) |
-| Round 1 | All three pay. The last payment sends 30 XLM to person 1 | [`4fa4846e…`](https://stellar.expert/explorer/testnet/tx/4fa4846eb22a730a737859af2b20d950af654402d5833145dfef7ecffc875564) · [`3cc83a4a…`](https://stellar.expert/explorer/testnet/tx/3cc83a4af04ded7c32e2f02710d8a1cee152cabebc9ea622d82298adfc6373bf) · [`f38f5324…`](https://stellar.expert/explorer/testnet/tx/f38f53240e8eabf23d3b0f6c249d106981bfbd7e7c8be5e2249b3a77df787c99) |
-| Round 2 | Persons 1 and 2 pay. Person 3 misses | [`e017736b…`](https://stellar.expert/explorer/testnet/tx/e017736bb286789d10dbd8d4118b4ca9e754d303cb7245688b685957a08b82da) · [`0fe59430…`](https://stellar.expert/explorer/testnet/tx/0fe5943061a3f9d81a1175e8355c0eac245419db0a45f41b2bbf9b6951d6176a) |
-| Settle | After the deadline, person 2 calls `settle`. Person 3's deposit covers the missed payment and person 2 gets the full 30 XLM | [`36939567…`](https://stellar.expert/explorer/testnet/tx/3693956791278adf7add3ffee581b853050d44fbb489f3e3138347fa6112d9e2) |
-| Round 3 | All three pay. Person 3 gets 30 XLM, the circle completes, and persons 1 and 2 get their deposits back | [`8bd44310…`](https://stellar.expert/explorer/testnet/tx/8bd44310bc91f8e252b0006de23d77c0b5738de339e826d15e31f78fcc1a054f) · [`17dae103…`](https://stellar.expert/explorer/testnet/tx/17dae103e31380a77641a58f65d00cd3af061bd1b786e0126f26dd23ded390fc) · [`c7822ee5…`](https://stellar.expert/explorer/testnet/tx/c7822ee5c68006b1d18565ebad35089fbe0dca5927c42b872815674e967863e6) |
+| Create | Person 1 starts the circle and pays their deposit | [`0d1ef18d…`](https://stellar.expert/explorer/testnet/tx/0d1ef18dd85f2f2b00bc24b07400a2563a1e4ef37af4b528d04696996f5ccfbe) |
+| Join | Person 2 joins | [`eb6b7ea5…`](https://stellar.expert/explorer/testnet/tx/eb6b7ea5e32d743ca9f8edff21683dcf129b7f8f9e6dd412d0163a42de912e79) |
+| Join | Person 3 joins and the circle starts | [`61ba794e…`](https://stellar.expert/explorer/testnet/tx/61ba794e31bd6fba53c2e56ce7875c452ebb1e5b68eba8b46306f0d8ede2b411) |
+| Round 1 | All three pay. The last payment sends 30 XLM to person 1 | [`f85b9dfe…`](https://stellar.expert/explorer/testnet/tx/f85b9dfebb4635690df091c2f2e232d39f088f5853a516e6cd131790161c4686) · [`08dfa7ef…`](https://stellar.expert/explorer/testnet/tx/08dfa7ef666fa70108010a8d23bc870e1b19082fb55198c3f094c7a9493f393a) · [`2a1da2b4…`](https://stellar.expert/explorer/testnet/tx/2a1da2b4b13be70fabf21c8dcdc3ed22fa533a39c7047962a78729ec2a1139d2) |
+| Round 2 | Persons 1 and 2 pay. Person 3 misses | [`20025d49…`](https://stellar.expert/explorer/testnet/tx/20025d498e82277fc1717b668c7dfe6195a3d263cdde3e830700c030b89bfe88) · [`b640bcca…`](https://stellar.expert/explorer/testnet/tx/b640bcca0623d155ccb1826240ad7dc904226b30408a84abddc2acfbb73ce670) |
+| Settle | After the deadline, person 2 calls `settle`. Person 3's deposit covers the missed payment and person 2 gets the full 30 XLM | [`ec3cbf36…`](https://stellar.expert/explorer/testnet/tx/ec3cbf369bf864d543420cc05765e06c77c9e4886b3cac0a1008162f8763b958) |
+| Round 3 | All three pay. Person 3 gets 30 XLM, the circle completes, and persons 1 and 2 get their deposits back | [`24a30966…`](https://stellar.expert/explorer/testnet/tx/24a30966aa1c952c24a82a13ffd3941bbc08e050b107387efb7eab3844cde687) · [`6cf7fa65…`](https://stellar.expert/explorer/testnet/tx/6cf7fa65aae41ebbf2e7c809a62a41f67dcb12e7f53c362f249ad5bd9045f428) · [`df356e30…`](https://stellar.expert/explorer/testnet/tx/df356e301f81577d88e59307d28a0a683af39c875bef0a0c40ddb327e1919944) |
 
-At the end the contract held nothing for this circle, and the on-chain track records read: persons 1 and 2 had 3 on-time payments each; person 3 had 2 on-time payments and 1 missed.
+At the end the contract held nothing for this circle, and each person's on-chain track record had grown by this circle's payments: 3 on time for persons 1 and 2; 2 on time and 1 missed for person 3. (The same three test people also ran circles #0 and #2, so their totals are higher.)
 
-#### Passkey wallets, fees sponsored (circle #2)
+#### Passkey wallets, fees sponsored (circle #1)
 
 Two people sign up with passkeys, then Ada starts a circle, Bayo joins, and both pay. Neither has XLM for fees: Orbit's relayer pays them. Ada's balance went up by exactly the 5 XLM she gained, with nothing taken for fees. Reproduce it with `node scripts/passkey-e2e.mjs` (from `app/`, with `node server/relayer.mjs` running).
 
 | Step | Transaction |
 |---|---|
-| Ada creates a passkey wallet | [`4f91b0fc…`](https://stellar.expert/explorer/testnet/tx/4f91b0fce0785a2c69a854c3bf76d3751c57acd42169ba5274eead03910d46bb) |
-| Bayo creates a passkey wallet | [`66acc3a5…`](https://stellar.expert/explorer/testnet/tx/66acc3a5fae6f2f59bfdecd56725c32b06ac82956d5c20a9befb9fbae14e02bc) |
-| Ada: `create_circle` | [`3a5492d1…`](https://stellar.expert/explorer/testnet/tx/3a5492d1e34b0672cb76904b103ed824b30101226fd900ab53d681caf8c29ad2) |
-| Bayo: `join` | [`36d731cc…`](https://stellar.expert/explorer/testnet/tx/36d731cc11e0cf3ebeb336f8fdc32bb74aa667d570225c36129804a7d0108b9e) |
-| Ada: `contribute` | [`c7b900f8…`](https://stellar.expert/explorer/testnet/tx/c7b900f8493b9c0ed62691357dc339a241cef84b8248290b05cf9dce04113700) |
-| Bayo: `contribute`, pot paid to Ada | [`5773a92e…`](https://stellar.expert/explorer/testnet/tx/5773a92e7118a33a74109e0a2e4f7369f4c743cea511ba12092a88abf203f7e3) |
+| Ada creates a passkey wallet | [`fc4dc69b…`](https://stellar.expert/explorer/testnet/tx/fc4dc69bdd5a3634e626d3ea402e7e847c0dff5cc08b2fe2070e5bb9200bf882) |
+| Bayo creates a passkey wallet | [`77578dae…`](https://stellar.expert/explorer/testnet/tx/77578dae527f73d32a4788481bdd9df10bfc2f0a99a77f75297eed2eccefd65f) |
+| Ada: `create_circle` | [`98c6de5f…`](https://stellar.expert/explorer/testnet/tx/98c6de5ff169d7cb0e026ec2e65fcec540ecbb78f1f8ebcad505a05f4ad8af3c) |
+| Bayo: `join` | [`45d7df6f…`](https://stellar.expert/explorer/testnet/tx/45d7df6fe20d39cd87e4e30bf90dc070e60c6618237738974f18768f271b2fa9) |
+| Ada: `contribute` | [`0fb69c62…`](https://stellar.expert/explorer/testnet/tx/0fb69c62a13af9dd68ddf5db2f234ef030dd244dffaa72f124a4b6b921b41d56) |
+| Bayo: `contribute`, pot paid to Ada | [`cf6b61ff…`](https://stellar.expert/explorer/testnet/tx/cf6b61ff8791a162c8061d1289ce07f19fdcd0ebfbbc9fcb63d8871579bf6634) |
 
-That script, and the browser test of circle #3, stand in a *software* passkey for a real fingerprint sensor (an automated test can't touch one). The smart-account contract still checks a real P-256 WebAuthn signature on-chain.
+That script, and the browser tests in [docs/AUDIT.md](docs/AUDIT.md), stand in a *software* passkey for a real fingerprint sensor (an automated test can't touch one). The smart-account contract still checks a real P-256 WebAuthn signature on-chain.
 
 To use this deployment without deploying your own, copy `app/.env.example` to `app/.env.local`, set `VITE_CIRCLE_CONTRACT_ID` to the ID above, and set `RELAYER_SECRET` to the secret key of any funded testnet account (it pays the fees for passkey users).
 
@@ -183,9 +182,10 @@ The contract emits events for each step (`created`, `joined`, `started`, `contri
 - **Blockchains don't run on a timer.** A round pays out the moment the last person pays. If someone is late, a person has to press *Cover missed payments* after the deadline. Anyone can do it, and it costs a normal transaction fee.
 - **The deposit covers one missed payment by default.** A member who has already received their pot and then stops paying can cost the group more than their deposit. A larger deposit lowers that risk. This is the classic weakness of savings circles, and the track record is meant to help groups choose members.
 - **Payout order is join order.** Random or agreed ordering is a possible extension.
-- **Fee sponsoring costs the sponsor.** Checking a passkey signature on-chain costs about 0.75 test XLM per transaction. The relayer has a per-transaction cap but no per-user rate limit yet.
+- **Fee sponsoring costs the sponsor.** Checking a passkey signature on-chain costs about 0.75 test XLM per transaction. The relayer caps the fee per transaction and limits each client to 20 requests a minute.
 - **Passkeys are tied to the device** (or synced by iCloud Keychain / Google Password Manager). Adding a backup signer, such as a second device, is supported by Smart Account Kit but not yet exposed in the app.
-- Testnet only. Neither the Orbit contract nor Smart Account Kit has been audited.
+- **Circles have at most 20 people.** The last transaction of a circle refunds every deposit, so its size grows with the circle; 20 stays well inside the network's limits (measured in the contract tests).
+- Testnet only. Neither the Orbit contract nor Smart Account Kit has had a professional audit. Our own review is in [docs/AUDIT.md](docs/AUDIT.md).
 
 ## Built with
 

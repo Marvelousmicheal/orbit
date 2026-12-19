@@ -14,13 +14,22 @@ export function useNow(ms = 1000): number {
 
 /** Balances of every configured token for an address, refreshed every 15 s. */
 export function useBalances(address?: string) {
+  // A token is missing until its balance is known. A failed refresh keeps the
+  // last known value rather than showing zero.
   const [balances, setBalances] = useState<Record<string, bigint>>({});
   const refresh = useCallback(async () => {
     if (!address) return setBalances({});
     const entries = await Promise.all(
-      tokens.map(async (t) => [t.id, await fetchBalance(t.id, address).catch(() => 0n)] as const),
+      tokens.map(async (t) => [t.id, await fetchBalance(t.id, address).catch(() => undefined)] as const),
     );
-    setBalances(Object.fromEntries(entries));
+    setBalances((prev) => {
+      const next = { ...prev };
+      for (const [id, value] of entries) if (value !== undefined) next[id] = value;
+      return next;
+    });
+  }, [address]);
+  useEffect(() => {
+    setBalances({});
   }, [address]);
   useEffect(() => {
     refresh();

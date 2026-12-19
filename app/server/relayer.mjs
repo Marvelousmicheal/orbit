@@ -7,10 +7,14 @@
 // Same request/response shape as the Smart Account Kit relayer proxy.
 //
 // It only sponsors:
-//   - calls to the Orbit contract, and
+//   - the Orbit contract's write functions (create_circle, join, leave,
+//     cancel, contribute, settle), and
 //   - deployments of new passkey wallets running the approved account code.
-// It rejects any authorization entry that would spend the relayer account's
-// own authority (source-account credentials).
+// It rejects any authorization that would spend the relayer account's own
+// authority (source-account credentials). This is checked on the *final*
+// transaction: when a request carries no auth, assembleTransaction copies the
+// simulation's auth in, and that can include the relayer's own account.
+// Each client IP is limited to RATE_LIMIT requests a minute.
 //
 // Runs inside the Vite dev server (see vite.config.ts) or standalone:
 //   node server/relayer.mjs        (listens on RELAYER_PORT, default 8787)
@@ -29,6 +33,12 @@ import {
 // Ceiling per transaction. Verifying a passkey (secp256r1) signature on-chain
 // costs ~0.75 XLM in resource fees on testnet, so leave room above that.
 const MAX_FEE_STROOPS = 20_000_000n; // 2 XLM
+
+/** Orbit functions worth paying for. Views are free to simulate, so never sponsor them. */
+const SPONSORED_FUNCTIONS = new Set(["create_circle", "join", "leave", "cancel", "contribute", "settle"]);
+const RATE_LIMIT = 20; // requests per client IP per minute
+
+const sourceAccountAuth = (auth) => auth.some((e) => e.credentials.type === "sorobanCredentialsSourceAccount");
 
 export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContractId, accountWasmHash }) {
   if (!secret) throw new Error("RELAYER_SECRET is not set (see README: Fee sponsoring)");
@@ -49,6 +59,8 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
       case "hostFunctionTypeInvokeContract": {
         const target = Address.fromScAddress(func.invokeContract.contractAddress).toString();
         if (target !== orbitContractId) return `Only calls to the Orbit contract are sponsored (got ${target})`;
+        const fn = func.invokeContract.functionName.toString();
+        if (!SPONSORED_FUNCTIONS.has(fn)) return `Orbit function "${fn}" is not sponsored`;
         break;
       }
       case "hostFunctionTypeCreateContractV2": {
@@ -61,15 +73,15 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
       default:
         return `Unsupported host function ${func.type}`;
     }
-    for (const entry of auth) {
-      if (entry.credentials.type === "sorobanCredentialsSourceAccount") {
-        return "Authorization entries must be signed by the caller, not the relayer";
-      }
-    }
+    if (sourceAccountAuth(auth)) return "Authorization entries must be signed by the caller, not the relayer";
     return null;
   }
 
-  async function relay(body) {
+  /**
+   * Validate a request and build the transaction the relayer would sign,
+   * without signing or sending it. Returns { tx } or { status, json }.
+   */
+  async function prepare(body) {
     let func, auth;
     try {
       func = xdr.HostFunction.fromXDR(body.func, "base64");
@@ -80,21 +92,36 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
     const problem = validate(func, auth);
     if (problem) return { status: 403, json: { success: false, error: problem } };
 
-    return serial(async () => {
-      const source = await server.getAccount(sponsor.publicKey());
-      const draft = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase })
-        .addOperation(Operation.invokeHostFunction({ func, auth }))
-        .setTimeout(60)
-        .build();
+    const source = await server.getAccount(sponsor.publicKey());
+    const draft = new TransactionBuilder(source, { fee: BASE_FEE, networkPassphrase })
+      .addOperation(Operation.invokeHostFunction({ func, auth }))
+      .setTimeout(60)
+      .build();
 
-      const sim = await server.simulateTransaction(draft);
-      if (rpc.Api.isSimulationError(sim)) {
-        return { status: 422, json: { success: false, error: sim.error } };
-      }
-      const tx = rpc.assembleTransaction(draft, sim).build();
-      if (BigInt(tx.fee) > MAX_FEE_STROOPS) {
-        return { status: 422, json: { success: false, error: `Fee ${tx.fee} exceeds the sponsor limit` } };
-      }
+    const sim = await server.simulateTransaction(draft);
+    if (rpc.Api.isSimulationError(sim)) {
+      return { status: 422, json: { success: false, error: sim.error } };
+    }
+    const tx = rpc.assembleTransaction(draft, sim).build();
+    // Re-check the auth that will actually be signed (see the note at the top).
+    const finalAuth = tx.operations[0].auth ?? [];
+    if (sourceAccountAuth(finalAuth)) {
+      return {
+        status: 403,
+        json: { success: false, error: "This call would need the relayer's own authorization, so it isn't sponsored" },
+      };
+    }
+    if (BigInt(tx.fee) > MAX_FEE_STROOPS) {
+      return { status: 422, json: { success: false, error: `Fee ${tx.fee} exceeds the sponsor limit` } };
+    }
+    return { tx };
+  }
+
+  async function relay(body) {
+    return serial(async () => {
+      const prepared = await prepare(body);
+      if (!prepared.tx) return prepared;
+      const tx = prepared.tx;
       tx.sign(sponsor);
 
       const sent = await server.sendTransaction(tx);
@@ -108,9 +135,26 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
     });
   }
 
+  // Fixed one-minute windows per client IP.
+  const hits = new Map();
+  function rateLimited(ip) {
+    const now = Date.now();
+    const h = hits.get(ip);
+    if (!h || now - h.start > 60_000) {
+      hits.set(ip, { start: now, count: 1 });
+      if (hits.size > 10_000) hits.clear();
+      return false;
+    }
+    return ++h.count > RATE_LIMIT;
+  }
+
   /** Connect/Node-style middleware: POST JSON in, JSON out. */
   function middleware(req, res, next) {
     if (req.method !== "POST") return next ? next() : res.writeHead(405).end();
+    if (rateLimited(req.socket.remoteAddress ?? "unknown")) {
+      res.writeHead(429, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ success: false, error: "Too many requests. Try again in a minute." }));
+    }
     let raw = "";
     req.on("data", (chunk) => {
       raw += chunk;
@@ -128,7 +172,7 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
     });
   }
 
-  return { relay, middleware, sponsor: sponsor.publicKey() };
+  return { relay, prepare, middleware, sponsor: sponsor.publicKey() };
 }
 
 // ---- Standalone server ------------------------------------------------------

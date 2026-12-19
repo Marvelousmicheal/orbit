@@ -62,10 +62,15 @@ check() { # check <description> <actual> <expected>
   if [ "$2" == "$3" ]; then echo "   ✓ $1"; else echo "   ✗ $1: expected $3, got $2"; FAILED=1; fi
 }
 FAILED=0
+# The contract holds every circle's money, so measure only what this circle adds.
+held() { echo $(( $(balance "$C") - START )); }
 
 echo "Contract $C"
 echo "People: 1=$A1  2=$A2  3=$A3"
 
+START=$(balance "$C")
+# Track records add up across every circle; note person 3's misses before this one.
+MISSED_BEFORE=$(view stats --member "$A3" | field missed)
 echo "1. Person 1 starts a 3-person circle: 10 XLM a round, 10 XLM deposit"
 ID=$(call $P1 create_circle --creator "$A1" --name "Full-circle demo" --token "$TOKEN" \
   --contribution $AMOUNT --collateral $DEPOSIT --period $PERIOD --max_members 3)
@@ -75,14 +80,14 @@ echo "2. Persons 2 and 3 join (the circle starts when it's full)"
 call $P2 join --circle_id "$ID" --member "$A2" >/dev/null
 call $P3 join --circle_id "$ID" --member "$A3" >/dev/null
 check "circle is active" "$(view get_circle --circle_id "$ID" | field status)" "Active"
-check "contract holds the 3 deposits" "$(balance "$C")" "$((3 * DEPOSIT))"
+check "contract holds the 3 deposits" "$(held)" "$((3 * DEPOSIT))"
 
 echo "3. Round 1: everyone pays, person 1 receives the pot"
 call $P1 contribute --circle_id "$ID" --member "$A1" >/dev/null
 call $P2 contribute --circle_id "$ID" --member "$A2" >/dev/null
 call $P3 contribute --circle_id "$ID" --member "$A3" >/dev/null
 check "now in round 2" "$(view get_circle --circle_id "$ID" | field round)" "1"
-check "pot paid out, only deposits left" "$(balance "$C")" "$((3 * DEPOSIT))"
+check "pot paid out, only deposits left" "$(held)" "$((3 * DEPOSIT))"
 
 echo "4. Round 2: persons 1 and 2 pay, person 3 misses"
 call $P1 contribute --circle_id "$ID" --member "$A1" >/dev/null
@@ -93,21 +98,21 @@ echo "   anyone can settle; person 2 does it"
 call $P2 settle --circle_id "$ID" >/dev/null
 check "now in round 3" "$(view get_circle --circle_id "$ID" | field round)" "2"
 check "person 3's deposit was used" "$(view member_info --circle_id "$ID" --member "$A3" | field collateral_left)" "0"
-check "contract holds 2 deposits" "$(balance "$C")" "$((2 * DEPOSIT))"
+check "contract holds 2 deposits" "$(held)" "$((2 * DEPOSIT))"
 
 echo "5. Round 3: everyone pays, person 3 receives the pot, circle completes"
 call $P1 contribute --circle_id "$ID" --member "$A1" >/dev/null
 call $P2 contribute --circle_id "$ID" --member "$A2" >/dev/null
 call $P3 contribute --circle_id "$ID" --member "$A3" >/dev/null
 check "circle completed" "$(view get_circle --circle_id "$ID" | field status)" "Completed"
-check "contract holds nothing for this circle" "$(balance "$C")" "0"
+check "contract holds nothing for this circle" "$(held)" "0"
 
 echo "6. Track records"
 for n in 1 2 3; do
   addr_var="A$n"
   echo "   person $n: $(view stats --member "${!addr_var}")"
 done
-check "person 3 has one missed payment" "$(view stats --member "$A3" | field missed)" "1"
+check "person 3 has one more missed payment" "$(( $(view stats --member "$A3" | field missed) - MISSED_BEFORE ))" "1"
 
 echo
 echo "Transactions:"

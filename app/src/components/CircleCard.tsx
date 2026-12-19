@@ -52,7 +52,7 @@ export function CircleCard({ circle: c, address }: { circle: Circle; address?: s
       <div className="ccard-foot">
         <AvatarStack ids={c.members} />
         <span className="ccard-seats">
-          {c.status.tag === "Forming" ? `${c.members.length} of ${c.max_members} joined` : `${c.members.length} people`}
+          {c.status.tag === "Forming" ? `${c.members.length} of ${c.max_members} joined` : `${c.members.length} ${c.members.length === 1 ? "person" : "people"}`}
         </span>
         {myTurn >= 0 && c.status.tag !== "Completed" && c.status.tag !== "Cancelled" && (
           <span className="ccard-you">

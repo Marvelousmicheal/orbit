@@ -3,7 +3,7 @@ import { wallet, type Session } from "../lib/wallet";
 import { config, tokens } from "../lib/config";
 import { useBalances } from "../lib/hooks";
 import { Avatar } from "./Avatar";
-import { formatAmount, shortAddress } from "../lib/format";
+import { shortAddress, showBalance } from "../lib/format";
 import { friendlyError } from "../lib/errors";
 
 /** Signed-in account: balances, test top-up (passkey, testnet) and sign out. */
@@ -40,7 +40,7 @@ export function AccountChip({ session }: { session: Session }) {
     <div className="account" ref={root}>
       <button className="account-chip" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <span className="account-balance">
-          {formatAmount(balances[main.id] ?? 0n)} {main.symbol}
+          {showBalance(balances[main.id])} {main.symbol}
         </span>
         <Avatar id={session.address} size={30} />
         <span className="visually-hidden">{shortAddress(session.address)}</span>
@@ -63,7 +63,7 @@ export function AccountChip({ session }: { session: Session }) {
             {tokens.map((t) => (
               <li key={t.id}>
                 <span>{t.label}</span>
-                <strong>{formatAmount(balances[t.id] ?? 0n)}</strong>
+                <strong>{showBalance(balances[t.id])}</strong>
               </li>
             ))}
           </ul>
