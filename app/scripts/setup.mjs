@@ -1,12 +1,7 @@
-// Prepare app/.env.local so `npm run demo` works on a fresh clone, with only
-// Node installed:
-//
-//   1. Copy .env.example (which points at the live testnet contract).
-//   2. Create a testnet account to pay fees for passkey users, fund it with
-//      Friendbot, and save its secret key as RELAYER_SECRET.
-//
-// Safe to run again: existing settings are kept. The secret key is written to
-// .env.local (git-ignored) and never printed.
+// Prepares app/.env.local for `npm run demo` on a fresh clone: copies
+// .env.example (which points at the live testnet contract), then creates and
+// funds a testnet account to pay fees for passkey users. Existing settings are
+// kept, and the secret key is never printed.
 import { existsSync, copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Keypair, rpc } from "@stellar/stellar-sdk";

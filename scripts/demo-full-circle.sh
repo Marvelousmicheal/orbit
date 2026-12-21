@@ -11,7 +11,7 @@
 # Uses test XLM (via its Stellar Asset Contract) so the test people can be funded
 # by Friendbot; the contract works the same with USDC.
 #
-# Usage: ./scripts/demo-full-circle.sh   (after ./scripts/deploy-testnet.sh)
+# Usage: ./scripts/demo-full-circle.sh   (needs the Stellar CLI and app/.env.local)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -22,7 +22,7 @@ C=$(grep '^VITE_CIRCLE_CONTRACT_ID=' app/.env.local | cut -d= -f2)
 P1=orbit-deployer
 P2=orbit-demo-2
 P3=orbit-demo-3
-for id in "$P2" "$P3"; do
+for id in "$P1" "$P2" "$P3"; do
   stellar keys address "$id" >/dev/null 2>&1 || stellar keys generate "$id" --network "$NET" --fund
 done
 A1=$(stellar keys address $P1); A2=$(stellar keys address $P2); A3=$(stellar keys address $P3)

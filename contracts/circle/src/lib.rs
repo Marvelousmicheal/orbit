@@ -21,28 +21,18 @@ use soroban_sdk::{
 #[cfg(test)]
 mod test;
 
-// ---------------------------------------------------------------------------
-// Limits and storage lifetimes
-// ---------------------------------------------------------------------------
-
 pub const MIN_MEMBERS: u32 = 2;
-/// The last transaction of a circle refunds every deposit and updates every
-/// member's record, so its cost grows with the circle. Measured in
-/// `test::max_size_circle_fits_network_limits`: 20 members uses about a fifth
-/// of testnet's memory limit, while 40 members goes over it and could never
-/// finish.
+/// The final transaction refunds every deposit, so its cost grows with the
+/// circle; at 40 members it exceeds testnet's limits and could never finish.
+/// See `test::max_size_circle_fits_network_limits`.
 pub const MAX_MEMBERS: u32 = 20;
-/// Shortest allowed round, in seconds (useful for demos; real circles use days or weeks).
+/// Shortest allowed round, in seconds. Short enough for demos.
 pub const MIN_PERIOD: u64 = 60;
 pub const MAX_NAME_LEN: u32 = 64;
 
 const DAY_IN_LEDGERS: u32 = 17_280;
 const TTL_THRESHOLD: u32 = 30 * DAY_IN_LEDGERS;
 const TTL_EXTEND_TO: u32 = 90 * DAY_IN_LEDGERS;
-
-// ---------------------------------------------------------------------------
-// Types
-// ---------------------------------------------------------------------------
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -134,10 +124,6 @@ enum DataKey {
     Stats(Address),
 }
 
-// ---------------------------------------------------------------------------
-// Events
-// ---------------------------------------------------------------------------
-
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Created {
@@ -213,10 +199,6 @@ pub struct Cancelled {
     #[topic]
     pub circle_id: u32,
 }
-
-// ---------------------------------------------------------------------------
-// Contract
-// ---------------------------------------------------------------------------
 
 #[contract]
 pub struct CircleContract;
@@ -381,8 +363,7 @@ impl CircleContract {
         );
 
         set_persistent(&env, &paid_key, &true);
-        // Their deposit record is otherwise only written when they join; keep
-        // it from expiring during a long circle.
+        // The deposit record is otherwise only written on join.
         env.storage().persistent().extend_ttl(
             &DataKey::Member(circle_id, member.clone()),
             TTL_THRESHOLD,
@@ -462,7 +443,7 @@ impl CircleContract {
         save_circle(&env, &circle);
     }
 
-    // ---- Read-only views -------------------------------------------------
+    // Read-only views
 
     pub fn get_circle(env: Env, circle_id: u32) -> Circle {
         load_circle(&env, circle_id)
@@ -486,11 +467,11 @@ impl CircleContract {
             return out;
         }
         for member in circle.members.iter() {
-            if !env
-                .storage()
-                .persistent()
-                .has(&DataKey::Paid(circle_id, circle.round, member.clone()))
-            {
+            if !env.storage().persistent().has(&DataKey::Paid(
+                circle_id,
+                circle.round,
+                member.clone(),
+            )) {
                 out.push_back(member);
             }
         }
@@ -512,10 +493,6 @@ impl CircleContract {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Internals
-// ---------------------------------------------------------------------------
-
 fn load_circle(env: &Env, id: u32) -> Circle {
     match env.storage().persistent().get(&DataKey::Circle(id)) {
         Some(c) => c,
@@ -523,8 +500,7 @@ fn load_circle(env: &Env, id: u32) -> Circle {
     }
 }
 
-/// Keep the contract's own storage (and so the contract itself) alive while
-/// it's being used, not only when circles are created.
+/// Keeps the contract instance alive while it's in use.
 fn bump_instance(env: &Env) {
     env.storage()
         .instance()
@@ -639,10 +615,13 @@ fn pay_out(env: &Env, circle: &mut Circle) {
         }
         .publish(env);
     } else {
-        // Keep to the original schedule; if we're already past it (a late
-        // settle), give the next round a full period from now.
+        // Keep the original schedule unless a late settle already passed it.
         let now = env.ledger().timestamp();
         let next = circle.deadline + circle.period;
-        circle.deadline = if next > now { next } else { now + circle.period };
+        circle.deadline = if next > now {
+            next
+        } else {
+            now + circle.period
+        };
     }
 }

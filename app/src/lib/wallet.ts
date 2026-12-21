@@ -5,28 +5,22 @@ import type { contract } from "@stellar/stellar-sdk";
 import { config } from "./config";
 
 /**
- * Two ways to be signed in:
- *
- * - "passkey": a smart-account wallet secured by the device's fingerprint or
- *   face ID (Smart Account Kit). No recovery phrase, and no XLM needed for
- *   fees: transactions go through Orbit's fee sponsor (server/relayer.mjs).
- * - "wallet": a regular Stellar wallet extension (Varial/Freighter, xBull,
- *   LOBSTR, …) via Stellar Wallets Kit. The wallet pays its own fees.
- *
- * The rest of the app only uses `wallet.session()` and `wallet.submit()`.
+ * Two ways to sign in: a passkey smart account (Smart Account Kit; fees paid by
+ * server/relayer.mjs) or a regular wallet extension (Stellar Wallets Kit; pays
+ * its own fees). The rest of the app only uses `session()` and `submit()`.
  */
 export type SessionKind = "passkey" | "wallet";
 export type Session = { kind: SessionKind; address: string };
 
 const STORAGE_KEY = "orbit:session";
 
-// ---- Regular wallets ---------------------------------------------------------
+// Regular wallets
 StellarWalletsKit.init({
   modules: defaultModules(),
   network: config.networkPassphrase as Networks,
 });
 
-// ---- Passkey smart accounts --------------------------------------------------
+// Passkey smart accounts
 const passkeys = new SmartAccountKit({
   rpcUrl: config.rpcUrl,
   networkPassphrase: config.networkPassphrase,
@@ -37,7 +31,7 @@ const passkeys = new SmartAccountKit({
   rpName: "Orbit",
 });
 
-// ---- Session state -----------------------------------------------------------
+// Session state
 type Listener = (session: Session | undefined) => void;
 const listeners = new Set<Listener>();
 
@@ -86,11 +80,7 @@ export const wallet = {
     }
   },
 
-  /**
-   * Create a new passkey account. The browser asks for a fingerprint or face
-   * scan, then the wallet is deployed (fee sponsored) and, on testnet, topped
-   * up with test XLM so the person can try a circle straight away.
-   */
+  /** Deploys the wallet (fee sponsored) and, on testnet, funds it with test XLM. */
   async createPasskey(name: string): Promise<Session> {
     const created = await passkeys.createWallet("Orbit", name, {
       autoSubmit: true,
@@ -105,7 +95,6 @@ export const wallet = {
     return session;
   },
 
-  /** Sign in with an existing passkey. */
   async signInWithPasskey(): Promise<Session> {
     const result = await passkeys.connectWallet({ prompt: true });
     if (!result) throw new Error("No Orbit account found for that passkey.");
@@ -114,7 +103,6 @@ export const wallet = {
     return session;
   },
 
-  /** Connect a regular Stellar wallet extension. */
   async connectExtension(): Promise<Session> {
     const { address } = await StellarWalletsKit.authModal();
     const session: Session = { kind: "wallet", address };
@@ -135,10 +123,8 @@ export const wallet = {
   },
 
   /**
-   * Approve and submit a contract call built by the Orbit client.
-   * Passkey: the passkey signs the authorization; the relayer pays the fee.
-   * Wallet: the extension signs the whole transaction and pays the fee.
-   * Returns the transaction hash.
+   * Returns the transaction hash. A passkey signs only the authorization and the
+   * relayer pays; a wallet extension signs the whole transaction and pays.
    */
   async submit(tx: AnyTx): Promise<string> {
     if (!current) throw new Error("Sign in first.");

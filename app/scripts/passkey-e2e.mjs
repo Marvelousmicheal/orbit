@@ -1,22 +1,19 @@
-// End-to-end check of passkey wallets + fee sponsoring against the deployed
-// Orbit contract on testnet, without a browser.
+// Passkey wallets and fee sponsoring, end to end on testnet, without a browser.
+// A small software authenticator stands in for the fingerprint sensor: it
+// holds a P-256 key and answers WebAuthn requests as a browser would, so the
+// wallet contract still verifies real WebAuthn signatures on-chain.
 //
-// A real passkey lives in your phone or laptop and needs a fingerprint or face
-// scan. Here a small software authenticator stands in for it: it holds a P-256
-// key and answers WebAuthn requests exactly as a browser would, so the
-// smart-account contract on-chain verifies real WebAuthn signatures.
+// Ada and Bayo each create a passkey wallet, Ada starts a 2-person circle,
+// Bayo joins, both pay and Ada receives the pot, all without holding XLM for fees.
 //
-// Two people each create a passkey smart wallet (fees paid by the relayer),
-// get test XLM, then: A starts a 2-person circle, B joins, both pay, and A
-// receives the pot. Neither person ever holds XLM for fees.
-//
-// Usage (from app/):  node server/relayer.mjs &  then  node scripts/passkey-e2e.mjs
+// Usage (from app/, while `npm run demo` is running): node scripts/passkey-e2e.mjs
+
 import { createSign, generateKeyPairSync, createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SmartAccountKit, MemoryStorage } from "smart-account-kit";
 import { contract, Asset } from "@stellar/stellar-sdk";
 
-// ---- Config (same values the app uses) -------------------------------------
+// Config (same values the app uses)
 const env = Object.fromEntries(
   readFileSync(new URL("../.env.local", import.meta.url), "utf8")
     .split("\n")
@@ -30,7 +27,7 @@ const XLM = Asset.native().contractId(PASSPHRASE);
 const ORIGIN = "http://localhost:5173";
 const RP_ID = "localhost";
 
-// ---- Software authenticator -------------------------------------------------
+// Software authenticator
 const b64url = (buf) => Buffer.from(buf).toString("base64url");
 
 function softwarePasskey() {
@@ -105,7 +102,7 @@ function newKit() {
   });
 }
 
-// ---- Helpers ----------------------------------------------------------------
+// Helpers
 let failed = false;
 const check = (label, ok, detail = "") => {
   console.log(`   ${ok ? "✓" : "✗"} ${label}${detail ? ` (${detail})` : ""}`);
@@ -121,7 +118,7 @@ const xlmBalance = async (id) => {
   return (await token.balance({ id })).result;
 };
 
-/** Build an Orbit call, have the person's passkey approve it, and submit it via the relayer. */
+/** Approve an Orbit call with the person's passkey and submit it through the relayer. */
 async function passkeyCall(kit, label, method, args) {
   const tx = await circle[method](args);
   const result = await kit.signAndSubmit(tx);
@@ -134,7 +131,7 @@ async function passkeyCall(kit, label, method, args) {
   return result;
 }
 
-// ---- Run --------------------------------------------------------------------
+// Run
 console.log(`Orbit contract ${CIRCLE_ID}`);
 
 console.log("1. Two people create passkey wallets (deployment fees paid by the relayer)");

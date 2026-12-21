@@ -16,11 +16,7 @@ export type { Circle, Stats, MemberInfo } from "../contracts/circle";
 
 const server = new rpc.Server(config.rpcUrl);
 
-/**
- * A contract client. For a regular wallet, transactions are sourced from the
- * wallet's account; for a passkey account (a contract address) there is no
- * source account here, because the relayer supplies one and pays the fee.
- */
+/** Passkey accounts pass no source account: the relayer supplies one. */
 export function circleClient(sourceAccount?: string): Client {
   return new Client({
     contractId: config.contractId,
@@ -31,11 +27,7 @@ export function circleClient(sourceAccount?: string): Client {
   });
 }
 
-/**
- * The result of a read-only call. When the contract fails (for example a
- * circle that doesn't exist), the generated client returns an `Err` value
- * instead of throwing; turn that into an error carrying the contract's code.
- */
+/** The generated client returns an `Err` value for a failed read instead of throwing. */
 function read<T>(tx: contract.AssembledTransaction<T>): T {
   const result = tx.result as unknown;
   if (result && typeof (result as { isErr?: () => boolean }).isErr === "function" && (result as { isErr: () => boolean }).isErr()) {
@@ -58,7 +50,6 @@ export async function fetchRecentCircles(limit = 24): Promise<Circle[]> {
   return results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
 }
 
-/** A member's track record across every Orbit circle. */
 export async function fetchStats(member: string): Promise<Stats> {
   return read(await circleClient().stats({ member }));
 }
@@ -67,12 +58,7 @@ export async function fetchUnpaid(id: number): Promise<string[]> {
   return read(await circleClient().unpaid({ circle_id: id }));
 }
 
-/**
- * Build a contract call, have the signed-in person approve it, submit it, and
- * return the contract's return value once it lands on-chain.
- *
- *   const id = await send((c) => c.create_circle({ ... }));
- */
+/** Approve, submit and wait for a contract call; resolves to its return value. */
 export async function send<T>(build: (client: Client) => Promise<contract.AssembledTransaction<T>>): Promise<T> {
   const session = wallet.session();
   if (!session) throw new Error("Sign in first.");
@@ -92,7 +78,7 @@ export async function send<T>(build: (client: Client) => Promise<contract.Assemb
   return landed.returnValue ? (client.spec.funcResToNative(method, landed.returnValue) as T) : (undefined as T);
 }
 
-/** Read-only token balance (any SEP-41 token, including XLM and USDC). */
+/** Any SEP-41 token, including XLM and USDC. */
 export async function fetchBalance(tokenId: string, address: string): Promise<bigint> {
   const tx = new TransactionBuilder(new Account("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF", "0"), {
     fee: BASE_FEE,

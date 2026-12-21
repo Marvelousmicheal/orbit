@@ -1,23 +1,18 @@
-// Orbit fee sponsor ("relayer").
+// Orbit's fee sponsor ("relayer"). Passkey wallets are contracts and can't pay
+// fees, so the browser signs only the call's authorization and posts
+// `{ func, auth }` here; the relayer wraps it in a transaction from its own
+// account, pays the fee and submits it (same protocol as the Smart Account Kit
+// relayer proxy).
 //
-// Passkey wallets are smart contracts, so they cannot pay network fees
-// themselves. The browser signs only the *authorization* for a call with the
-// person's passkey, then posts `{ func, auth }` here. The relayer wraps it in a
-// transaction from its own funded account, pays the fee, and submits it.
-// Same request/response shape as the Smart Account Kit relayer proxy.
+// It sponsors only Orbit's write functions and deployments of the approved
+// passkey wallet code. It refuses any transaction that would use the relayer's
+// own authorization. That check runs on the final transaction, because when a
+// request has no auth, assembleTransaction fills it in from the simulation,
+// which can include the relayer's own account.
 //
-// It only sponsors:
-//   - the Orbit contract's write functions (create_circle, join, leave,
-//     cancel, contribute, settle), and
-//   - deployments of new passkey wallets running the approved account code.
-// It rejects any authorization that would spend the relayer account's own
-// authority (source-account credentials). This is checked on the *final*
-// transaction: when a request carries no auth, assembleTransaction copies the
-// simulation's auth in, and that can include the relayer's own account.
-// Each client IP is limited to RATE_LIMIT requests a minute.
-//
-// Runs inside the Vite dev server (see vite.config.ts) or standalone:
-//   node server/relayer.mjs        (listens on RELAYER_PORT, default 8787)
+// Runs inside the Vite dev server (vite.config.ts) or alone:
+// `node server/relayer.mjs` (port RELAYER_PORT, default 8787).
+
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import {
@@ -34,7 +29,7 @@ import {
 // costs ~0.75 XLM in resource fees on testnet, so leave room above that.
 const MAX_FEE_STROOPS = 20_000_000n; // 2 XLM
 
-/** Orbit functions worth paying for. Views are free to simulate, so never sponsor them. */
+// Views are free to simulate, so they're never sponsored.
 const SPONSORED_FUNCTIONS = new Set(["create_circle", "join", "leave", "cancel", "contribute", "settle"]);
 const RATE_LIMIT = 20; // requests per client IP per minute
 
@@ -103,7 +98,7 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
       return { status: 422, json: { success: false, error: sim.error } };
     }
     const tx = rpc.assembleTransaction(draft, sim).build();
-    // Re-check the auth that will actually be signed (see the note at the top).
+    // Re-check the auth that will actually be signed (see the top of this file).
     const finalAuth = tx.operations[0].auth ?? [];
     if (sourceAccountAuth(finalAuth)) {
       return {
@@ -175,7 +170,7 @@ export function createRelayer({ secret, rpcUrl, networkPassphrase, orbitContract
   return { relay, prepare, middleware, sponsor: sponsor.publicKey() };
 }
 
-// ---- Standalone server ------------------------------------------------------
+// Standalone server
 if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) {
   const { createServer } = await import("node:http");
   const { readFileSync } = await import("node:fs");

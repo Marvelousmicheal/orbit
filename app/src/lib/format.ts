@@ -49,7 +49,6 @@ export function formatCountdown(deadline: number, now: number): string {
   return diff >= 0 ? `${unit} left` : `${unit} overdue`;
 }
 
-/** Display name for the token a circle uses. */
 export function tokenSymbol(tokenId: string): string {
   return tokens.find((t) => t.id === tokenId)?.symbol ?? shortAddress(tokenId);
 }

@@ -96,7 +96,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </header>
 
-      {/* ---- Hero ------------------------------------------------------- */}
       <section className="lhero">
         <div className="wrap lhero-grid">
           <div className="lhero-copy">
@@ -131,7 +130,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </section>
 
-      {/* ---- Names strip ---------------------------------------------- */}
       <section className="names" aria-label="Savings circles go by many names">
         <p>The same circle, by its many names</p>
         <ul className="names-list">
@@ -141,7 +139,6 @@ export function Landing({ session, onSignIn }: Props) {
         </ul>
       </section>
 
-      {/* ---- Problem → solution ----------------------------------------- */}
       <section className="lsection" id="safety">
         <div className="wrap">
           <h2 className="lh2">Savings circles work. Until the person holding the money doesn't.</h2>
@@ -173,7 +170,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </section>
 
-      {/* ---- How it works ----------------------------------------------- */}
       <section className="lsection lsection-tint" id="how">
         <div className="wrap">
           <h2 className="lh2">How a circle works</h2>
@@ -202,7 +198,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </section>
 
-      {/* ---- Benefits (bento) ------------------------------------------- */}
       <section className="lsection">
         <div className="wrap">
           <h2 className="lh2">Made for people who've never used crypto</h2>
@@ -237,7 +232,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </section>
 
-      {/* ---- Proof ---------------------------------------------------- */}
       <section className="lsection lsection-dark">
         <div className="wrap proof">
           <div>
@@ -285,7 +279,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </section>
 
-      {/* ---- FAQ ---------------------------------------------------- */}
       <section className="lsection" id="faq">
         <div className="wrap faq-grid">
           <div>
@@ -305,7 +298,6 @@ export function Landing({ session, onSignIn }: Props) {
         </div>
       </section>
 
-      {/* ---- Final CTA ------------------------------------------------ */}
       <section className="wrap">
         <div className="final-cta">
           <div>
