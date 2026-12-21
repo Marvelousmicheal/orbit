@@ -95,7 +95,7 @@ function newKit() {
     networkPassphrase: PASSPHRASE,
     accountWasmHash: env.VITE_ACCOUNT_WASM_HASH,
     webauthnVerifierAddress: env.VITE_WEBAUTHN_VERIFIER_ADDRESS,
-    relayerUrl: process.env.RELAYER_URL ?? "http://localhost:8787", // node server/relayer.mjs
+    relayerUrl: process.env.RELAYER_URL ?? "http://localhost:5173/api/relay", // served by `npm run demo`
     indexerUrl: false,
     storage: new MemoryStorage(),
     rpId: RP_ID,

@@ -2,9 +2,11 @@
   "name": "orbit-app",
   "private": true,
   "version": "0.1.0",
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "demo": "node scripts/setup.mjs && vite --open",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b"

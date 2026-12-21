@@ -67,7 +67,7 @@ At the end the contract held nothing for this circle, and each person's on-chain
 
 #### Passkey wallets, fees sponsored (circle #1)
 
-Two people sign up with passkeys, then Ada starts a circle, Bayo joins, and both pay. Neither has XLM for fees: Orbit's relayer pays them. Ada's balance went up by exactly the 5 XLM she gained, with nothing taken for fees. Reproduce it with `node scripts/passkey-e2e.mjs` (from `app/`, with `node server/relayer.mjs` running).
+Two people sign up with passkeys, then Ada starts a circle, Bayo joins, and both pay. Neither has XLM for fees: Orbit's relayer pays them. Ada's balance went up by exactly the 5 XLM she gained, with nothing taken for fees. Reproduce it with `node scripts/passkey-e2e.mjs` (from `app/`, while `npm run demo` is running).
 
 | Step | Transaction |
 |---|---|
@@ -80,41 +80,21 @@ Two people sign up with passkeys, then Ada starts a circle, Bayo joins, and both
 
 That script, and the browser tests in [docs/AUDIT.md](docs/AUDIT.md), stand in a *software* passkey for a real fingerprint sensor (an automated test can't touch one). The smart-account contract still checks a real P-256 WebAuthn signature on-chain.
 
-To use this deployment without deploying your own, copy `app/.env.example` to `app/.env.local`, set `VITE_CIRCLE_CONTRACT_ID` to the ID above, and set `RELAYER_SECRET` to the secret key of any funded testnet account (it pays the fees for passkey users).
+`npm run demo` (see [How to run](#how-to-run)) uses this deployment, so there's nothing to deploy to try it.
 
 ## How to run
 
-### Requirements
-
-- Rust with the `wasm32v1-none` target: `rustup target add wasm32v1-none`
-- [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.x: `brew install stellar-cli`
-- Node.js 22.12 or later
-
-### 1. Test the contract
+You need **Node.js 22.12 or later**. Then, from the repo root:
 
 ```bash
-cargo test
+npm run demo
 ```
 
-### 2. Deploy to testnet
+That one command installs the app, creates a testnet account to pay fees for passkey users (funded by Friendbot and saved in `app/.env.local`, which is git-ignored), and opens the app at http://localhost:5173. It uses the live testnet contract above, so the circles listed in this README are already there.
 
-```bash
-./scripts/deploy-testnet.sh
-```
+In the app, press **Sign in → Create my account**. Your browser asks for your fingerprint, face or device PIN, and the new account gets 10,000 test XLM, so you can start or join a circle straight away. Pick **Test XLM** and **5 min (demo)** rounds when you create a circle. To try a two-person circle on one computer, open a second browser (for example Chrome and Safari), make a second account there, and join with the invite link.
 
-This creates two local testnet identities funded by Friendbot: one deploys the contract, the other pays fees for passkey users. It then builds and deploys the contract and writes `app/.env.local`.
-
-### 3. Run the app
-
-```bash
-cd app
-npm install
-npm run dev
-```
-
-Open http://localhost:5173 and press **Sign in → Create account with fingerprint or face ID**. Your new account gets 10,000 test XLM automatically, so you can start or join a circle straight away. Pick **Test XLM** when you create a circle. The dev server also runs the fee sponsor at `/api/relay`, so there's nothing else to start.
-
-Passkeys need a device with a fingerprint reader, face ID, Windows Hello or a phone nearby, and a browser that supports them (any current Chrome, Safari, Edge or Firefox).
+Passkeys need a device with a fingerprint reader, face ID, Windows Hello or a phone nearby, and a current Chrome, Safari, Edge or Firefox.
 
 **Or use a regular Stellar wallet** (for example [Varial](https://stellar.org/blog/foundation-news/freighter-is-now-varial) set to Testnet). It pays its own fees. To use USDC with it:
 
@@ -122,7 +102,32 @@ Passkeys need a device with a fingerprint reader, face ID, Windows Hello or a ph
 2. Add a USDC trustline (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`).
 3. Get free test USDC from [faucet.circle.com](https://faucet.circle.com) (choose Stellar testnet).
 
-For a quick demo, create a circle with the **Every 5 minutes (demo)** round length.
+### Test the contract
+
+Needs Rust with the `wasm32v1-none` target (`rustup target add wasm32v1-none`).
+
+```bash
+cargo test
+```
+
+### Check it without a browser
+
+From `app/`, after `npm run demo` has set things up:
+
+```bash
+node scripts/passkey-e2e.mjs            # two passkey wallets run a circle, fees sponsored (needs npm run demo running)
+node scripts/relayer-security-test.mjs  # the fee sponsor refuses what it should
+```
+
+### Deploy your own contract (optional)
+
+Needs Rust as above and the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) 30.x (`brew install stellar-cli`).
+
+```bash
+./scripts/deploy-testnet.sh   # builds, deploys and writes app/.env.local
+./scripts/demo-full-circle.sh # runs a 3-person circle with a missed payment
+npm run demo
+```
 
 ### Environment variables
 
@@ -130,12 +135,12 @@ See [`app/.env.example`](app/.env.example). Only `RELAYER_SECRET` is secret. It 
 
 | Variable | Meaning |
 |---|---|
-| `VITE_CIRCLE_CONTRACT_ID` | The deployed Orbit contract (set by the deploy script) |
+| `VITE_CIRCLE_CONTRACT_ID` | The Orbit contract (defaults to the live testnet contract; the deploy script sets your own) |
 | `VITE_TOKEN_CONTRACT_ID` | The stablecoin to use (defaults to Circle's testnet USDC) |
 | `VITE_RPC_URL` / `VITE_NETWORK_PASSPHRASE` | Network (defaults to testnet) |
 | `VITE_ACCOUNT_WASM_HASH` / `VITE_WEBAUTHN_VERIFIER_ADDRESS` | Smart Account Kit's passkey wallet code and verifier (testnet defaults) |
 | `VITE_RELAYER_URL` | Where passkey transactions are sent for fee sponsoring (default `/api/relay`) |
-| `RELAYER_SECRET` | **Server only.** Testnet account that pays fees for passkey users (set by the deploy script) |
+| `RELAYER_SECRET` | **Server only.** Testnet account that pays fees for passkey users (created by `npm run demo` or the deploy script) |
 
 ### Fee sponsoring
 

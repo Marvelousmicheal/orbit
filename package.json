@@ -1,0 +1,10 @@
+{
+  "name": "orbit",
+  "private": true,
+  "license": "MIT",
+  "description": "Rotating savings circles on Stellar. The web app lives in app/, the Soroban contract in contracts/circle.",
+  "scripts": {
+    "demo": "npm --prefix app install --no-audit --no-fund && npm --prefix app run demo",
+    "test": "cargo test"
+  }
+}
